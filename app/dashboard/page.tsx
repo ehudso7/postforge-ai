@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 
 interface ScheduledPost {
@@ -11,43 +11,86 @@ interface ScheduledPost {
   status: 'draft' | 'scheduled';
 }
 
+const STORAGE_KEY = 'postforge-scheduled';
+const listeners = new Set<() => void>();
+
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  // Keeps other tabs in sync too.
+  window.addEventListener('storage', onChange);
+  return () => {
+    listeners.delete(onChange);
+    window.removeEventListener('storage', onChange);
+  };
+}
+
+function readStored(): string {
+  try {
+    return localStorage.getItem(STORAGE_KEY) ?? '[]';
+  } catch {
+    return '[]';
+  }
+}
+
+function writeStored(posts: ScheduledPost[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(posts));
+  } catch {
+    /* storage unavailable (private mode, quota) */
+  }
+  listeners.forEach((l) => l());
+}
+
+function parsePosts(raw: string): ScheduledPost[] {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? (value as ScheduledPost[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function Dashboard() {
   const [prompt, setPrompt] = useState('');
   const [platform, setPlatform] = useState('x');
   const [result, setResult] = useState('');
   const [loading, setLoading] = useState(false);
   const [remaining, setRemaining] = useState<string | number>('5');
-  const [scheduled, setScheduled] = useState<ScheduledPost[]>([]);
+  // Server render and first client render both see '[]', so hydration matches.
+  const stored = useSyncExternalStore(subscribe, readStored, () => '[]');
+  const scheduled = useMemo(() => parsePosts(stored), [stored]);
+  const [error, setError] = useState('');
   const [scheduleDate, setScheduleDate] = useState('');
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    const saved = localStorage.getItem('postforge-scheduled');
-    if (saved) setScheduled(JSON.parse(saved));
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem('postforge-scheduled', JSON.stringify(scheduled));
-  }, [scheduled]);
 
   async function generate() {
     setLoading(true);
     setResult('');
+    setError('');
     try {
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, platform }),
       });
-      const data = await res.json();
-      if (data.limitReached) {
-        setResult('Free daily limit reached. Upgrade to Pro for unlimited generations.');
-      } else {
-        setResult(data.content || 'Error generating content');
+      const data = (await res.json().catch(() => ({}))) as {
+        content?: string;
+        error?: string;
+        remaining?: number;
+        limitReached?: boolean;
+      };
+      if (res.ok && data.content) {
+        setResult(data.content);
         if (data.remaining !== undefined) setRemaining(data.remaining);
+      } else {
+        setError(
+          data.limitReached
+            ? 'Free daily limit reached. Upgrade to Pro for unlimited generations.'
+            : (data.error ?? 'Could not generate content. Please try again.'),
+        );
       }
-    } catch (e) {
-      setResult('Failed to generate. Check your connection.');
+    } catch {
+      setError('Failed to generate. Check your connection.');
     }
     setLoading(false);
   }
@@ -68,7 +111,7 @@ export default function Dashboard() {
       scheduledFor: scheduleDate,
       status: 'scheduled',
     };
-    setScheduled([newPost, ...scheduled]);
+    writeStored([newPost, ...scheduled]);
     setScheduleDate('');
     alert('Post scheduled! (Demo: stored locally. Connect a database + cron for real auto-posting.)');
   }
@@ -80,11 +123,11 @@ export default function Dashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       });
-      const data = await res.json();
-      if (data.url) window.location.href = data.url;
-      else alert('Stripe not configured. Add STRIPE_SECRET_KEY and STRIPE_PRICE_ID_PRO.');
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (data.url) window.location.assign(data.url);
+      else setError(data.error ?? 'Checkout is not available yet.');
     } catch {
-      alert('Checkout unavailable. Configure Stripe keys.');
+      setError('Checkout is not available right now. Please try again.');
     }
   }
 
@@ -129,6 +172,12 @@ export default function Dashboard() {
           >
             {loading ? 'Generating...' : 'Generate Content'}
           </button>
+
+          {error ? (
+            <p role="alert" className="rounded-lg border border-red-900 bg-red-950/40 p-3 text-sm text-red-200">
+              {error}
+            </p>
+          ) : null}
 
           {result && (
             <div className="p-5 bg-zinc-900 border border-zinc-700 rounded-2xl">
