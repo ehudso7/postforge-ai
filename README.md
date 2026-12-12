@@ -2,21 +2,31 @@
 
 AI-powered social media content creation and scheduling Micro-SaaS.
 
-## Features
-- AI content generator for X, LinkedIn, Instagram, etc.
-- Content calendar / scheduler UI
-- Production-ready Next.js 15 + Tailwind
-- Security headers
-- Self-serve ready structure
+**Live:** [postforge-ai-nine.vercel.app](https://postforge-ai-nine.vercel.app)
 
-## Quick Start
-1. `npm install`
-2. Copy `.env.example` to `.env.local` and add keys
-3. `npm run dev`
+## Features Implemented
+- AI content generator (OpenAI + mock fallback)
+- Daily free tier rate limiting (5/day)
+- Stripe Checkout integration (subscription)
+- Scheduler UI with local persistence
+- One-click copy
+- Pricing page
+- Security headers
+
+## Environment Variables
+```
+OPENAI_API_KEY=
+STRIPE_SECRET_KEY=
+STRIPE_PRICE_ID_PRO=
+STRIPE_WEBHOOK_SECRET=
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+NEXT_PUBLIC_APP_URL=
+```
 
 ## Deploy
-- Connect this repo to Vercel for one-click deploy
-- Set env vars in Vercel dashboard
-- Production ready with security headers
+Already connected to Vercel. Push to `main` auto-deploys.
 
-Built for rapid solo launch targeting high-MRR AI content tools.
+## Next
+- Supabase auth + DB for real user accounts and cloud scheduling
+- Webhook handler for Stripe
+- Real platform posting (X/LinkedIn APIs)
